@@ -1,13 +1,17 @@
 package com.totomatix.app
 
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -23,8 +27,8 @@ import org.json.JSONObject
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val APP_URL = "https://totometrik-spor-toto-form-l-i-statistik.ai.studio"
-        private const val APP_HOST = "totometrik-spor-toto-form-l-i-statistik.ai.studio"
+        private const val APP_URL = "https://totomatix.ai.studio"
+        private const val APP_HOST = "totomatix.ai.studio"
     }
 
     private lateinit var mainWebView: WebView
@@ -34,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bayiStatusText: TextView
     private lateinit var bayiAutoPlayBtn: Button
     private lateinit var bayiCloseBtn: Button
+    private var authPopupDialog: Dialog? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var activeCouponId: String = ""
@@ -50,7 +55,9 @@ class MainActivity : AppCompatActivity() {
             host == "nesine.com" || host.endsWith(".nesine.com") ||
             host == "bilyoner.com" || host.endsWith(".bilyoner.com") ||
             host.endsWith(".firebaseapp.com") || host.endsWith(".web.app") ||
-            host == "accounts.google.com"
+            host.endsWith(".run.app") ||
+            host == "google.com" || host.endsWith(".google.com") ||
+            host.endsWith(".gstatic.com") || host.endsWith(".googleusercontent.com")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -80,6 +87,59 @@ class MainActivity : AppCompatActivity() {
                 return !isAllowedHost(request.url)
             }
         }
+        mainWebView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val popupWebView = WebView(this@MainActivity)
+                configureWebView(popupWebView)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(popupWebView, true)
+
+                val dialog = Dialog(
+                    this@MainActivity,
+                    android.R.style.Theme_Material_Light_NoActionBar
+                )
+                dialog.setContentView(
+                    popupWebView,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+                dialog.setOnDismissListener {
+                    popupWebView.destroy()
+                    if (authPopupDialog === dialog) {
+                        authPopupDialog = null
+                    }
+                }
+
+                popupWebView.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        v: WebView,
+                        request: WebResourceRequest
+                    ): Boolean {
+                        return !isAllowedHost(request.url)
+                    }
+                }
+                popupWebView.webChromeClient = object : WebChromeClient() {
+                    override fun onCloseWindow(window: WebView?) {
+                        dialog.dismiss()
+                    }
+                }
+
+                authPopupDialog?.dismiss()
+                authPopupDialog = dialog
+                dialog.show()
+
+                transport.webView = popupWebView
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
         bayiWebView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 return !isAllowedHost(request.url)
@@ -100,7 +160,9 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (bayiOverlay.visibility == View.VISIBLE) {
+                if (authPopupDialog?.isShowing == true) {
+                    authPopupDialog?.dismiss()
+                } else if (bayiOverlay.visibility == View.VISIBLE) {
                     if (bayiWebView.canGoBack()) {
                         bayiWebView.goBack()
                     } else {
@@ -117,6 +179,12 @@ class MainActivity : AppCompatActivity() {
         mainWebView.loadUrl(APP_URL)
     }
 
+    override fun onDestroy() {
+        authPopupDialog?.dismiss()
+        authPopupDialog = null
+        super.onDestroy()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(wv: WebView) {
         wv.settings.apply {
@@ -126,6 +194,9 @@ class MainActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
             useWideViewPort = true
             loadWithOverviewMode = true
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
+            userAgentString = userAgentString.replace("; wv)", ")").replace("; wv", "")
         }
     }
 
